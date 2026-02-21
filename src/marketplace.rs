@@ -174,6 +174,22 @@ fn extract_title_and_price(chunks: &[String]) -> (String, String) {
     let mut title = "Untitled listing".to_string();
 
     for chunk in chunks {
+        if price == "Unknown" {
+            let mut split = chunk.splitn(2, ' ');
+            let first = split.next().unwrap_or_default();
+            if looks_like_price(first) {
+                price = first.to_owned();
+                if let Some(rest) = split.next() {
+                    let rest = rest.trim();
+                    if is_probable_title(rest) {
+                        title = rest.to_owned();
+                        break;
+                    }
+                }
+                continue;
+            }
+        }
+
         if price == "Unknown" && looks_like_price(chunk) {
             price = chunk.clone();
             continue;
@@ -226,7 +242,10 @@ mod tests {
     use super::{parse_marketplace_html, Listing};
 
     fn first(listings: Vec<Listing>) -> Listing {
-        listings.into_iter().next().expect("expected at least one listing")
+        listings
+            .into_iter()
+            .next()
+            .expect("expected at least one listing")
     }
 
     #[test]

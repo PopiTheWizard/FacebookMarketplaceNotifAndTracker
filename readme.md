@@ -36,3 +36,4 @@ cargo run
 - Facebook may change markup or rate-limit requests, which can break scraping.
 - This tool is best-effort and depends on your account/session access.
 - Use responsibly and follow Facebook Terms.
+- On Linux, notifications use `notify-send` (`sudo apt install libnotify-bin`).

@@ -4,9 +4,9 @@ use chrono::{DateTime, Local};
 use crossbeam_channel::{Receiver, Sender};
 use eframe::{egui, App, Frame, NativeOptions};
 use marketplace::{fetch_keyword_listings, Listing};
-use notify_rust::Notification;
 use reqwest::blocking::Client;
 use std::collections::{HashSet, VecDeque};
+use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -18,7 +18,7 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "Facebook Marketplace Monitor",
         native_options,
-        Box::new(|_cc| Ok(Box::new(MarketplaceMonitorApp::new()))),
+        Box::new(|_cc| Box::new(MarketplaceMonitorApp::new())),
     )
 }
 
@@ -89,7 +89,7 @@ impl MarketplaceMonitorApp {
             event_rx,
             command_tx,
             status_log: VecDeque::from(vec![
-                "Ready. Add keywords and click Start monitoring.".to_owned(),
+                "Ready. Add keywords and click Start monitoring.".to_owned()
             ]),
         }
     }
@@ -216,7 +216,7 @@ impl App for MarketplaceMonitorApp {
 
             ui.horizontal(|ui| {
                 ui.label("Interval (minutes):");
-                ui.add(egui::DragValue::new(&mut self.interval_minutes).range(1..=720));
+                ui.add(egui::DragValue::new(&mut self.interval_minutes).clamp_range(1..=720));
                 ui.checkbox(&mut self.notify_on_first_scan, "Notify on first successful scan");
             });
 
@@ -268,7 +268,7 @@ impl App for MarketplaceMonitorApp {
             ui.separator();
             ui.strong("Status");
             egui::ScrollArea::vertical()
-                .id_salt("status_log")
+                .id_source("status_log")
                 .max_height(160.0)
                 .show(ui, |ui| {
                     for line in &self.status_log {
@@ -279,7 +279,7 @@ impl App for MarketplaceMonitorApp {
             ui.separator();
             ui.strong("Listings");
             egui::ScrollArea::vertical()
-                .id_salt("listing_results")
+                .id_source("listing_results")
                 .max_height(260.0)
                 .show(ui, |ui| {
                     if self.listings.is_empty() {
@@ -322,9 +322,11 @@ fn spawn_worker(command_rx: Receiver<WorkerCommand>, event_tx: Sender<WorkerEven
         let mut state: Option<WorkerState> = None;
 
         loop {
-            let wait_duration = state
-                .as_ref()
-                .map(|active| active.next_scan_at.saturating_duration_since(Instant::now()));
+            let wait_duration = state.as_ref().map(|active| {
+                active
+                    .next_scan_at
+                    .saturating_duration_since(Instant::now())
+            });
 
             let message = match wait_duration {
                 Some(duration) => command_rx.recv_timeout(duration).ok(),
@@ -354,9 +356,8 @@ fn spawn_worker(command_rx: Receiver<WorkerCommand>, event_tx: Sender<WorkerEven
                     WorkerCommand::ScanNow => {
                         if let Some(active) = state.as_mut() {
                             active.next_scan_at = Instant::now();
-                            let _ = event_tx.send(WorkerEvent::Status(
-                                "Manual scan requested.".to_owned(),
-                            ));
+                            let _ = event_tx
+                                .send(WorkerEvent::Status("Manual scan requested.".to_owned()));
                         }
                     }
                     WorkerCommand::Shutdown => break,
@@ -426,11 +427,14 @@ fn run_scan(state: &mut WorkerState, client: &Client, event_tx: &Sender<WorkerEv
 }
 
 fn send_notification(listing: &Listing) {
-    let body = format!("[{}] {} ({})", listing.keyword, listing.title, listing.price);
-    let _ = Notification::new()
-        .summary("New Facebook Marketplace listing")
-        .body(&body)
-        .show();
+    let body = format!(
+        "[{}] {} ({})",
+        listing.keyword, listing.title, listing.price
+    );
+    let _ = Command::new("notify-send")
+        .arg("New Facebook Marketplace listing")
+        .arg(&body)
+        .status();
 }
 
 fn build_http_client() -> anyhow::Result<Client> {
